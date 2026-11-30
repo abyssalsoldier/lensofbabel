@@ -2,15 +2,27 @@
 
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_notification::NotificationExt;
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::AppState;
 
 const LATEST_API: &str = "https://api.github.com/repos/abyssalsoldier/lensofbabel/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/abyssalsoldier/lensofbabel/releases/latest";
 
-pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
+/// This build's version. Debug builds can pretend to be another version with
+/// LOB_PRETEND_VERSION (for example 0.1.0), to try the update window.
+pub fn current() -> &'static str {
+    #[cfg(debug_assertions)]
+    {
+        static PRETEND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(v) = PRETEND.get_or_init(|| std::env::var("LOB_PRETEND_VERSION").ok()) {
+            return v.as_str();
+        }
+    }
+    CURRENT
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,12 +30,28 @@ pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
     pub available: bool,
+    /// Direct link to the new setup.exe, if the release has one.
+    pub download_url: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    assets: Vec<Asset>,
 }
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+}
+
+/// Only links into this project's own releases are ever opened.
+const DOWNLOAD_PREFIX: &str = "https://github.com/abyssalsoldier/lensofbabel/releases/download/";
+
+/// How often the background check runs after the one at startup.
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub async fn check() -> Result<UpdateInfo, String> {
     let http = reqwest::Client::builder()
@@ -42,7 +70,12 @@ pub async fn check() -> Result<UpdateInfo, String> {
     }
     let release: Release = resp.json().await.map_err(|e| format!("Unexpected answer from GitHub: {e}"))?;
     let latest = release.tag_name.trim_start_matches('v').to_string();
-    Ok(UpdateInfo { available: is_newer(&latest, CURRENT), current: CURRENT.to_string(), latest })
+    let download_url = release
+        .assets
+        .into_iter()
+        .find(|a| a.name.ends_with("-setup.exe") && a.browser_download_url.starts_with(DOWNLOAD_PREFIX))
+        .map(|a| a.browser_download_url);
+    Ok(UpdateInfo { available: is_newer(&latest, current()), current: current().to_string(), latest, download_url })
 }
 
 /// True when `latest` is a higher `x.y.z` version than `current`.
@@ -60,7 +93,7 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-/// Checks shortly after startup and then once a day, while "check automatically" is on.
+/// Checks shortly after startup and then every few hours, while "check automatically" is on.
 pub fn start_background(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -71,11 +104,11 @@ pub fn start_background(app: &AppHandle) {
             if enabled {
                 if let Ok(info) = check().await {
                     if info.available {
-                        found(&app, &info.latest, true);
+                        found(&app, &info, true);
                     }
                 }
             }
-            tokio_sleep(Duration::from_secs(24 * 60 * 60)).await;
+            tokio_sleep(CHECK_EVERY).await;
         }
     });
 }
@@ -85,29 +118,34 @@ async fn tokio_sleep(d: Duration) {
 }
 
 /// Records a newer version: adds a download item to the tray menu and, with
-/// `notify`, shows a Windows notification once per version.
-pub fn found(app: &AppHandle, latest: &str, notify: bool) {
+/// `prompt`, opens the update window offering the download. The window opens once
+/// per version per run ("Later" asks again next launch), and never for a version
+/// the user chose to skip.
+pub fn found(app: &AppHandle, info: &UpdateInfo, prompt: bool) {
     let state = app.state::<AppState>();
-    *state.update_available.lock().unwrap() = Some(latest.to_string());
+    *state.update_available.lock().unwrap() = Some(info.latest.clone());
+    *state.update_url.lock().unwrap() = info.download_url.clone();
     crate::tray::refresh(app);
-    if !notify {
+    if !prompt || state.settings.lock().unwrap().update_skipped == info.latest {
         return;
     }
-    let settings = {
-        let mut s = state.settings.lock().unwrap();
-        if s.update_notified == latest {
+    {
+        let mut prompted = state.update_prompted.lock().unwrap();
+        if prompted.as_deref() == Some(info.latest.as_str()) {
             return;
         }
-        s.update_notified = latest.to_string();
-        s.clone()
-    };
-    let _ = crate::config::save(app, &settings);
-    let _ = app
-        .notification()
-        .builder()
-        .title("Lens of Babel update available")
-        .body(format!("Version {latest} is out (you have {CURRENT}). Right-click the tray icon and choose Download update."))
-        .show();
+        *prompted = Some(info.latest.clone());
+    }
+    let _ = app.emit_to("update", "update:found", info);
+    crate::show_window(app, "update");
+}
+
+/// Downloads the new setup.exe in the default browser (or opens the release page
+/// if there is no direct link). The app never downloads or runs installers itself.
+pub fn download(app: &AppHandle) -> Result<(), String> {
+    let url = app.state::<AppState>().update_url.lock().unwrap().clone();
+    let url = url.filter(|u| u.starts_with(DOWNLOAD_PREFIX)).unwrap_or_else(|| RELEASES_PAGE.to_string());
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Opens the latest release page in the default browser.
@@ -121,7 +159,15 @@ pub fn open_releases_page() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{check, is_newer};
+
+    #[test]
+    #[ignore = "needs the network"]
+    fn finds_latest_release() {
+        let info = tauri::async_runtime::block_on(check()).unwrap();
+        println!("{info:?}");
+        assert!(info.download_url.unwrap().ends_with("-setup.exe"));
+    }
 
     #[test]
     fn compares_versions() {

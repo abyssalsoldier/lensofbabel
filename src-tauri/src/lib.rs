@@ -35,6 +35,10 @@ pub struct AppState {
     pub client: translate::Client,
     /// Newer version found on GitHub, if any.
     pub update_available: Mutex<Option<String>>,
+    /// Direct setup.exe link for that version.
+    pub update_url: Mutex<Option<String>>,
+    /// Version the update window was already shown for in this run.
+    pub update_prompted: Mutex<Option<String>>,
 }
 
 pub fn show_window(app: &AppHandle, label: &str) {
@@ -111,15 +115,15 @@ fn get_config(app: AppHandle, state: State<AppState>) -> config::Settings {
 
 #[tauri::command]
 fn app_version() -> &'static str {
-    update::CURRENT
+    update::current()
 }
 
 #[tauri::command]
 async fn check_for_update(app: AppHandle) -> Result<update::UpdateInfo, String> {
     let info = update::check().await?;
     if info.available {
-        // The user is looking at the result already, so no notification.
-        update::found(&app, &info.latest, false);
+        // The user is looking at the result already, so no update window.
+        update::found(&app, &info, false);
     }
     Ok(info)
 }
@@ -127,6 +131,27 @@ async fn check_for_update(app: AppHandle) -> Result<update::UpdateInfo, String> 
 #[tauri::command]
 fn open_releases_page() -> Result<(), String> {
     update::open_releases_page()
+}
+
+#[tauri::command]
+fn download_update(app: AppHandle) -> Result<(), String> {
+    update::download(&app)
+}
+
+/// The version the update window is about, for the window to show.
+#[tauri::command]
+fn pending_update(state: State<AppState>) -> Option<String> {
+    state.update_available.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn skip_update(app: AppHandle, state: State<AppState>, version: String) -> Result<(), String> {
+    let settings = {
+        let mut s = state.settings.lock().unwrap();
+        s.update_skipped = version;
+        s.clone()
+    };
+    config::save(&app, &settings)
 }
 
 #[tauri::command]
@@ -146,7 +171,7 @@ fn save_config(app: AppHandle, state: State<AppState>, mut settings: config::Set
         let current = state.settings.lock().unwrap();
         settings.popup_width = current.popup_width;
         settings.popup_height = current.popup_height;
-        settings.update_notified = current.update_notified.clone();
+        settings.update_skipped = current.update_skipped.clone();
         settings.setup_revision = current.setup_revision;
     }
     bindings(&settings)?;
@@ -298,7 +323,6 @@ pub fn run() {
         .device_event_filter(tauri::DeviceEventFilter::Always)
         // Must be first: a second launch just focuses the running instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app, "main")))
-        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let handle = app.handle().clone();
             // Quote the path in a startup entry an older version wrote unquoted.
@@ -322,6 +346,8 @@ pub fn run() {
                 snip_shown_at: Mutex::new(None),
                 client: translate::Client::new(),
                 update_available: Mutex::new(None),
+                update_url: Mutex::new(None),
+                update_prompted: Mutex::new(None),
             });
             tray::create(&handle)?;
             update::start_background(&handle);
@@ -398,6 +424,9 @@ pub fn run() {
             app_version,
             check_for_update,
             open_releases_page,
+            download_update,
+            pending_update,
+            skip_update,
             open_ocr_setup,
             ocr_languages,
             change_ocr_languages

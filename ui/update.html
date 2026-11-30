@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lens of Babel update</title>
+  <link rel="stylesheet" href="common.css">
+  <script src="theme.js" defer></script>
+  <style>
+    html, body { height: 100%; }
+    body { padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+    h1 { font-size: 18px; margin: 0; font-weight: 600; }
+    p { margin: 0; }
+    .spacer { flex: 1; }
+    .actions { display: flex; align-items: center; gap: 8px; }
+    .actions .left { margin-inline-end: auto; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1 id="title">An update is available</h1>
+  <p id="body" class="muted"></p>
+  <p><a href="#" id="notes">What's new in this version</a></p>
+  <p id="msg" class="error" role="status"></p>
+  <div class="spacer"></div>
+  <div class="actions">
+    <button id="skip" class="left">Skip this version</button>
+    <button id="later">Later</button>
+    <button id="download" class="primary">Download</button>
+  </div>
+
+  <script src="languages.js"></script>
+  <script src="update.js"></script>
+</body>
+</html>

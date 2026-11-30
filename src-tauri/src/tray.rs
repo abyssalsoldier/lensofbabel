@@ -62,7 +62,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "open" => crate::show_window(app, "main"),
             "settings" => crate::show_window(app, "settings"),
             "update" => {
-                let _ = crate::update::open_releases_page();
+                let _ = crate::update::download(app);
             }
             "pause" => {
                 let state = app.state::<AppState>();

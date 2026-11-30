@@ -1,6 +1,6 @@
 [package]
 name = "lens-of-babel"
-version = "0.1.5"
+version = "0.1.6"
 description = "Lens of Babel Translator: translate selected or on-screen text in any window"
 edition = "2021"
 
@@ -14,7 +14,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
-tauri-plugin-notification = "2"
 # Already used by Tauri's async runtime; only the timer is needed here.
 tokio = { version = "1", features = ["time"] }
 serde = { version = "1", features = ["derive"] }

@@ -145,7 +145,7 @@ $("checkUpdate").addEventListener("click", async () => {
 });
 
 $("getUpdate").addEventListener("click", () => {
-  invoke("open_releases_page").catch((e) => setMsg(String(e), "error"));
+  invoke("download_update").catch((e) => setMsg(String(e), "error"));
 });
 
 // Track unsaved edits so a refresh never discards them.
