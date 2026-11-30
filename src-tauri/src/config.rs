@@ -30,7 +30,14 @@ pub struct Settings {
     pub auto_update_check: bool,
     /// Latest version the user was already notified about, so each is announced once.
     pub update_notified: String,
+    /// The last `SETUP_REVISION` whose setup window the user has seen.
+    pub setup_revision: u32,
 }
+
+/// Bump this when the setup window (ui/ocr-languages.html) gains a feature
+/// people should see: on the next start it opens again, once, for everyone
+/// who saw an older revision. New installs always see it.
+pub const SETUP_REVISION: u32 = 1;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -50,6 +57,7 @@ impl Default for Settings {
             popup_height: 0,
             auto_update_check: true,
             update_notified: String::new(),
+            setup_revision: 0,
         }
     }
 }

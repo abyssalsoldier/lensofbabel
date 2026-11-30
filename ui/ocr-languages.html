@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screen-text languages</title>
+  <link rel="stylesheet" href="common.css">
+  <script src="theme.js" defer></script>
+  <style>
+    html, body { height: 100%; }
+    body { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+    h1 { font-size: 20px; margin: 0; font-weight: 600; }
+    p { margin: 0; }
+    .installed { font-size: 13px; }
+    .callout {
+      padding: 10px 12px; border-radius: var(--radius); font-size: 13px;
+      border: 1px solid var(--accent); border-inline-start-width: 4px; background: var(--surface);
+    }
+    .callout strong { display: block; font-size: 14px; margin-bottom: 2px; }
+    .list {
+      flex: 1; min-height: 120px; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 0;
+    }
+    .list label { display: flex; align-items: center; gap: 10px; padding: 5px 14px; cursor: pointer; }
+    .list label:hover { background: var(--surface-2); }
+    .list label.fixed { cursor: default; color: var(--muted); }
+    .list label.fixed:hover { background: none; }
+    .list label.removing { color: var(--danger); }
+    .list label.removing .tag { color: var(--danger); }
+    .list .tag { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .note { font-size: 12px; }
+    .actions { display: flex; align-items: center; gap: 10px; }
+    .actions .msg { flex: 1; font-size: 13px; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .progress { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .progress[hidden] { display: none; }
+    .progress .line { display: flex; justify-content: space-between; }
+    .progress progress { inline-size: 100%; accent-color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>Screen-text languages</h1>
+  <div class="callout" role="note">
+    <strong>Screen text only recognises the languages installed here.</strong>
+    It uses the OCR built into Windows, which reads text only in languages whose OCR pack is installed. Text in any other language, such as Japanese, Chinese, Korean or Russian, is skipped or comes out as gibberish. Tick every language you expect to translate from the screen.
+  </div>
+  <p class="installed muted" id="installed"></p>
+  <div class="list" id="list" role="group" aria-label="Installed languages"></div>
+  <p class="note muted">Each pack is a small download from Windows Update: about 0.2 MB for most languages, 1.5–4 MB for Japanese, Chinese and Korean. Tick a language to install it, untick an installed one to remove it, then click the button below. Changes need administrator permission, so Windows will ask first. Leave "Translate from" on "Detect language" to have installed languages tried automatically.</p>
+  <div class="progress" id="progress" hidden>
+    <div class="line"><span id="barLabel"></span><span id="elapsed" class="muted"></span></div>
+    <progress id="bar" aria-labelledby="barLabel"></progress>
+  </div>
+  <div class="actions">
+    <span id="msg" class="msg" role="status"></span>
+    <button id="close">Close</button>
+    <button id="apply" class="primary" disabled>Apply</button>
+  </div>
+
+  <script src="languages.js"></script>
+  <script src="ocr-languages.js"></script>
+</body>
+</html>

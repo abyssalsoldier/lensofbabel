@@ -22,11 +22,11 @@ Windows 10 or 11. The downloads aren't code-signed yet, so Windows SmartScreen m
 
 All three hotkeys can be changed in Settings, and replace and screen text can each be turned off.
 
-**Screen text** uses the OCR engine built into Windows. It can read the languages whose OCR packs are installed (Windows Settings → Time & Language → Language & region); your display language is always included. If "Translate from" is set to a specific language with an installed OCR pack, that language is used for reading the text. In the popup you can click the recognised text to correct mistakes; the translation updates as you edit.
+**Screen text** uses the OCR engine built into Windows. It can only read the languages whose OCR packs are installed, and Windows usually installs just your display language. Text in another alphabet (Japanese, Chinese, Korean, Russian, Greek, Arabic…) needs its own pack. The **Screen-text languages** window, shown on first start and reachable later from Settings → **Add languages…**, lists the packs and shows which are installed. Tick a language to install it, or untick one to remove it (except your display language, which Windows falls back to). A progress bar follows the change. Packs are small: about 0.2 MB for most languages, 1.5–4 MB for Japanese, Chinese and Korean. With "Translate from" on "Detect language", the installed packs for other alphabets are tried too, and one wins when most of what it read is in its own alphabet, so select just the text you want. If "Translate from" is set to a specific language with an installed OCR pack, that language is used for reading the text. In the popup you can click the recognised text to correct mistakes; the translation updates as you edit.
 
 - **Popup:** Copy, Replace selection, Open (in the main window), and source- and target-language pickers that re-translate. The source picker shows the detected language; if detection got it wrong, pick the right one. Close it with Esc or by clicking away; there is also an optional auto-close timer.
 - **Main window:** opened by left-clicking the tray icon. It works like Google Translate: type or paste text and it translates as you type.
-- **Settings:** languages, both hotkeys (click the field and press the keys), replace mode on/off, clipboard fallback on/off, Start with Windows, auto-close timer and theme. The About section shows the installed version and has a **Check for updates** button, which asks GitHub for the latest release and opens its download page if there is a newer one. It also checks automatically at startup and once a day (turn this off in Settings): a new version gets one Windows notification and a **Download update** item in the tray menu.
+- **Settings:** languages, both hotkeys (click the field and press the keys), replace mode on/off, clipboard fallback on/off, screen-text languages, Start with Windows, auto-close timer and theme. The About section shows the installed version and has a **Check for updates** button, which asks GitHub for the latest release and opens its download page if there is a newer one. It also checks automatically at startup and once a day (turn this off in Settings): a new version gets one Windows notification and a **Download update** item in the tray menu.
 - **Tray menu:** Open, Settings, Pause hotkeys, Quit. Closing a window only hides it.
 
 The installer shows the MIT licence in `LICENSE`.
@@ -61,6 +61,7 @@ src-tauri/src/
   hotkeys.rs        RegisterHotKey on a dedicated message-loop thread
   popup.rs          places the popup at the cursor
   ocr.rs            captures a screen region and reads it with Windows OCR
+  ocrlang.rs        lists and installs Windows OCR language packs
   actions.rs        hotkey → capture → translate → popup/replace
   tray.rs, config.rs
 ```
@@ -82,7 +83,8 @@ The app is designed to be EDR-friendly. Every behaviour that EDR could plausibly
 | Imported key-state APIs | Low | `GetAsyncKeyState`, `GetKeyState` and `GetKeyboardState` appear in the import table because tao uses them to process keyboard messages for **its own windows**. Our code never calls them. |
 | Unsigned exe | Moderate–high | Version info, product name and publisher are embedded; there is no packer or obfuscation. **Sign the exe and installer before distributing** (for example with Azure Trusted Signing). |
 | Installer | Low | The WebView2 bootstrapper is **not** bundled or downloaded (`webviewInstallMode: skip`), so the installer never downloads and runs code. The NSIS installer asks whether to install for the current user (no elevation) or all users (`installMode: both`). Because of that choice, Windows asks an **administrator** account for UAC approval when the installer starts. Standard users get no prompt and the per-user install. |
-| Elevation | n/a | The app never requests it. The installer may (see above), but it starts the app as the normal user. Windows blocks synthetic input to elevated (admin) windows, so replace and the clipboard fallback don't work in those windows. That is expected. |
+| Installing and removing OCR language packs | Moderate | Elevation plus a system change. It runs only when the user changes the ticked languages and clicks the apply button in the Screen-text languages window. It starts Microsoft's own `%SystemRoot%\System32\dism.exe /Online /Add-Capability` (or `/Remove-Capability`) through the normal UAC prompt: no PowerShell, no scripts, and nothing written to disk by the app. The arguments are only `Language.OCR~~~<tag>~0.0.1.0` capability names from a fixed list in `ocrlang.rs`. The packs come from Windows Update. |
+| Elevation | n/a | The app itself never runs elevated; the only elevated process it starts is the `dism.exe` above, on request. The installer may ask for elevation (see above), but it starts the app as the normal user. Windows blocks synthetic input to elevated (admin) windows, so replace and the clipboard fallback don't work in those windows. That is expected. |
 
 Never used: process injection, reading other processes' memory, `CreateRemoteThread`, downloading or running code, self-update, hidden processes, packers, obfuscation, or saving typed or translated text to disk.
 

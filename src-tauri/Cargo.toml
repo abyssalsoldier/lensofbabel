@@ -1,6 +1,6 @@
 [package]
 name = "lens-of-babel"
-version = "0.1.4"
+version = "0.1.5"
 description = "Lens of Babel Translator: translate selected or on-screen text in any window"
 edition = "2021"
 
@@ -46,6 +46,7 @@ features = [
     "Win32_UI_Accessibility",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
 

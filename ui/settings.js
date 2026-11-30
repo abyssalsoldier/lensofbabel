@@ -112,6 +112,8 @@ $("save").addEventListener("click", async () => {
 
 $("close").addEventListener("click", () => getCurrentWindow().hide());
 
+$("ocrLanguages").addEventListener("click", () => invoke("open_ocr_setup"));
+
 $("resetPopupSize").addEventListener("click", async () => {
   try {
     await invoke("reset_popup_size");

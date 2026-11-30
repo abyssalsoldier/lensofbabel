@@ -3,6 +3,7 @@ mod autostart;
 mod config;
 mod hotkeys;
 mod ocr;
+mod ocrlang;
 mod popup;
 mod selection;
 mod theme;
@@ -146,6 +147,7 @@ fn save_config(app: AppHandle, state: State<AppState>, mut settings: config::Set
         settings.popup_width = current.popup_width;
         settings.popup_height = current.popup_height;
         settings.update_notified = current.update_notified.clone();
+        settings.setup_revision = current.setup_revision;
     }
     bindings(&settings)?;
 
@@ -189,6 +191,58 @@ fn open_main_with(app: AppHandle, text: String) {
 fn open_settings(app: AppHandle) {
     popup::hide(&app, false);
     show_window(&app, "settings");
+}
+
+#[tauri::command]
+fn open_ocr_setup(app: AppHandle) {
+    show_window(&app, "ocrsetup");
+}
+
+#[tauri::command]
+fn ocr_languages() -> Vec<ocrlang::OcrLanguage> {
+    ocrlang::list()
+}
+
+#[derive(Clone, Serialize)]
+struct OcrProgress {
+    done: usize,
+    total: usize,
+    removing: bool,
+}
+
+fn plural(n: usize) -> String {
+    format!("{n} language{}", if n == 1 { "" } else { "s" })
+}
+
+/// Installs `add` and removes `remove` (one UAC prompt for each), emitting
+/// `ocr:progress` to the calling window while DISM runs.
+#[tauri::command]
+async fn change_ocr_languages(window: tauri::WebviewWindow, add: Vec<String>, remove: Vec<String>) -> Result<String, String> {
+    let parent = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _com = selection::ComGuard::init();
+        let total = add.len() + remove.len();
+        let progress = |done: usize, removing: bool| {
+            let _ = window.emit_to(window.label(), "ocr:progress", OcrProgress { done, total, removing });
+        };
+        let mut restart = ocrlang::change(ocrlang::Change::Add, &add, parent, &|n| progress(n, false))?;
+        restart |= ocrlang::change(ocrlang::Change::Remove, &remove, parent, &|n| progress(add.len() + n, true))?;
+        let mut parts = Vec::new();
+        if !add.is_empty() {
+            parts.push(format!("Installed {}", plural(add.len())));
+        }
+        if !remove.is_empty() {
+            parts.push(format!("removed {}", plural(remove.len())));
+        }
+        let mut msg = parts.join(", ") + ".";
+        msg[..1].make_ascii_uppercase();
+        if restart {
+            msg.push_str(" Restart Windows to finish.");
+        }
+        Ok(msg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -279,6 +333,19 @@ pub fn run() {
             } else if !from_autostart {
                 show_window(&handle, "main");
             }
+            // First start after installing, or after an update that added something
+            // to the setup window (config::SETUP_REVISION): show it once.
+            let state = handle.state::<AppState>();
+            let show_setup = {
+                let s = state.settings.lock().unwrap();
+                s.setup_revision < config::SETUP_REVISION && s.screen_enabled && !from_autostart
+            };
+            if show_setup {
+                show_window(&handle, "ocrsetup");
+                let mut s = state.settings.lock().unwrap();
+                s.setup_revision = config::SETUP_REVISION;
+                let _ = config::save(&handle, &s);
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -330,7 +397,10 @@ pub fn run() {
             popup_hold,
             app_version,
             check_for_update,
-            open_releases_page
+            open_releases_page,
+            open_ocr_setup,
+            ocr_languages,
+            change_ocr_languages
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lens of Babel Translator");
