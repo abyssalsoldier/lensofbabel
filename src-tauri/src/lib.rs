@@ -2,6 +2,7 @@ mod actions;
 mod autostart;
 mod config;
 mod hotkeys;
+mod log;
 mod ocr;
 mod ocrlang;
 mod popup;
@@ -317,7 +318,9 @@ fn popup_hold(state: State<AppState>, hold: bool) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    log::install_panic_hook();
+    log::write(&format!("start v{} {:?}", update::current(), std::env::args().skip(1).collect::<Vec<_>>()));
+    let app = tauri::Builder::default()
         // EDR: by default tao registers keyboard/mouse raw input (while focused).
         // We don't need device events, so unregister them entirely (RIDEV_REMOVE).
         .device_event_filter(tauri::DeviceEventFilter::Always)
@@ -431,6 +434,21 @@ pub fn run() {
             ocr_languages,
             change_ocr_languages
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Lens of Babel Translator");
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|e| {
+            log::write(&format!("failed to start: {e}"));
+            panic!("error while starting Lens of Babel Translator: {e}")
+        });
+    app.run(|_app, event| match event {
+        // `code` is Some only for an explicit exit (the tray's Quit). None means
+        // Tauri wants to exit because no windows are left, for example after the
+        // WebView2 runtime went away. A tray app must keep running then.
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            log::write("exit requested with no windows left; staying in the tray");
+            api.prevent_exit();
+        }
+        tauri::RunEvent::ExitRequested { code: Some(code), .. } => log::write(&format!("exit requested (code {code})")),
+        tauri::RunEvent::Exit => log::write("exit"),
+        _ => {}
+    });
 }

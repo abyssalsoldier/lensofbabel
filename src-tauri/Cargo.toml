@@ -1,6 +1,6 @@
 [package]
 name = "lens-of-babel"
-version = "0.1.6"
+version = "0.1.7"
 description = "Lens of Babel Translator: translate selected or on-screen text in any window"
 edition = "2021"
 
